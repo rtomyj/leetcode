@@ -95,7 +95,8 @@ function dueText(info) {
 }
 
 const lcUrl = (p) => `https://leetcode.com/problems/${p.slug}/`;
-const lcLink = (p) => `<a class="title" href="${lcUrl(p)}" target="_blank" rel="noopener">${esc(p.title)}</a>`;
+const label = (p) => `${p.number}. ${p.title}`;
+const lcLink = (p) => `<a class="title" href="${lcUrl(p)}" target="_blank" rel="noopener">${esc(label(p))}</a>`;
 const icon = (path, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 const ICONS = { play: "M8 5v14l11-7z", check: "m5 12.5 4.5 4.5L19 7.5", chevron: "m6 9 6 6 6-6", close: "M6 6l12 12M18 6 6 18", external: "M7 17 17 7M9 7h8v8" };
 const DIFF_LEVEL = { Easy: 1, Medium: 2, Hard: 3 };
@@ -368,7 +369,7 @@ function renderProblems() {
       const isDone = attemptsOf(p.slug).length > 0;
       if (filter.show === "done" && !isDone) return false;
       if (filter.show === "todo" && isDone) return false;
-      return !filter.q || p.title.toLowerCase().includes(filter.q);
+      return !filter.q || label(p).toLowerCase().includes(filter.q);
     });
     if (!visible.length) return "";
     return `<div class="topic">
@@ -467,9 +468,9 @@ function renderSummary() {
 
   const scores = Object.fromEntries(s.items.map((p) => [p.slug, p.info.score]));
   const stat = (name, value, sub) => `<div class="stat"><div>${name}</div><b>${value}</b><small>${sub}</small></div>`;
-  const cell = ([slug, title]) => (slug in scores
-    ? `<span class="cell ${scoreTone(scores[slug])}" style="--v:${scores[slug]}" data-tip="${esc(title)}: ${pct(scores[slug])}"></span>`
-    : `<span class="cell none" data-tip="${esc(title)}: not done yet"></span>`);
+  const cell = ([slug]) => (slug in scores
+    ? `<span class="cell ${scoreTone(scores[slug])}" style="--v:${scores[slug]}" data-tip="${esc(label(PROBLEMS[slug]))}: ${pct(scores[slug])}"></span>`
+    : `<span class="cell none" data-tip="${esc(label(PROBLEMS[slug]))}: not done yet"></span>`);
   const avgText = (avg) => (avg === null ? `<span class="muted">—</span>` : `<b>${pct(avg)}</b>`);
 
   el.innerHTML = `
@@ -696,7 +697,7 @@ function renderSheet() {
   const p = { ...PROBLEMS[sheetSlug], info: infoFor(sheetSlug) };
   $("#sheet-body").innerHTML = `
     <button class="btn sm quiet close" data-act="close-sheet" aria-label="Close" title="Close">${icon(ICONS.close)}</button>
-    <h2 id="sheet-title">${esc(p.title)}</h2>
+    <h2 id="sheet-title">${esc(label(p))}</h2>
     <div class="meta">${diffTag(p.difficulty)}<span>${esc(p.topic)}</span></div>
     ${hero(p)}
     ${facts(p.info)}
@@ -721,7 +722,7 @@ function openLog(slug, minutes) {
   const p = PROBLEMS[slug];
   const first = !attemptsOf(slug).length;
   logCtx = { slug, solved: true };
-  $("#log-title").textContent = (first ? "Mark completed: " : "Log review: ") + p.title;
+  $("#log-title").textContent = (first ? "Mark completed: " : "Log review: ") + label(p);
   $("#log-sub").textContent = first
     ? "This first solve adds the problem to your review rotation."
     : `${p.difficulty} · counts as slow above ${store.settings.slowMinutes[p.difficulty]} min`;

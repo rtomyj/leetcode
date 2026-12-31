@@ -19,7 +19,7 @@ A no-build, no-dependency static web app for spaced-repetition review of the Nee
 
 Three classic `<script>` files loaded in order by `index.html`, sharing globals (no modules, so it works from `file://`):
 
-1. **`problems.js`** — `NEETCODE_150` (topic → `[slug, title, difficulty]`, NeetCode roadmap order) and the flat `PROBLEMS[slug]` lookup. Slugs double as LeetCode URL paths and as storage keys.
+1. **`problems.js`** — `NEETCODE_150` (topic → `[slug, title, difficulty, LeetCode number]`, NeetCode roadmap order) and the flat `PROBLEMS[slug]` lookup. Slugs double as LeetCode URL paths and as storage keys.
 2. **`srs.js`** — pure scheduling model, no DOM; guarded `module.exports` makes it testable in Node.
 3. **`app.js`** — all UI, storage and file sync.
 

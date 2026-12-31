@@ -5,6 +5,8 @@ const D = S.DAY_MS, t0 = Date.parse("2026-01-01");
 const at = (d) => new Date(t0 + d * D).toISOString();
 
 assert.strictEqual(Object.keys(PROBLEMS).length, 150, "150 problems");
+assert.ok(Object.values(PROBLEMS).every((p) => Number.isInteger(p.number) && p.number > 0), "every problem has a LeetCode number");
+assert.strictEqual(new Set(Object.values(PROBLEMS).map((p) => p.number)).size, 150, "LeetCode numbers are unique");
 assert.strictEqual(S.gradeAttempt(10, true, "Easy"), "clean");
 assert.strictEqual(S.gradeAttempt(20, true, "Easy"), "slow");
 assert.strictEqual(S.gradeAttempt(5, false, "Easy"), "failed");
