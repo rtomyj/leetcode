@@ -80,7 +80,7 @@
   .panel h2 .small { float: right; font-weight: 400; letter-spacing: 0; line-height: 22px; }
 
   /* Buttons: outlined (default), .primary (one per view), .quiet (repeated rows) */
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; text-decoration: none; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
   .btn:hover { background: var(--sunken); }
   .btn:active { transform: translateY(1px); }
   .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
@@ -148,6 +148,9 @@
   td .diff { margin-left: 10px; }
   td .meter { display: flex; }
   tbody tr:hover, .prob:hover { background: color-mix(in srgb, var(--sunken) 45%, transparent); }
+
+  tr[data-act] { cursor: pointer; }
+  tr[data-act]:focus-visible { outline-offset: -2px; }
 
   /* Problem list */
   .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 11px; background: var(--sunken); }
@@ -236,6 +239,27 @@
   #log-grade strong { color: var(--ink); font-weight: 600; }
   dialog .actions { justify-content: flex-end; }
 
+  /* Problem sheet: a dialog docked to the right edge, or the bottom on phones */
+  #sheet { width: min(480px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; padding: 0; border-width: 0 0 0 1px; border-radius: 20px 0 0 20px; }
+  html:has(#sheet[open]) { overflow: hidden; }
+  #sheet[open] { animation: slide .2s ease-out; }
+  @keyframes slide { from { translate: var(--from, 100% 0); } }
+  #sheet-body { position: relative; min-height: 100%; padding: 28px; }
+  #sheet .close { position: absolute; top: 24px; right: 20px; width: 32px; padding: 0; }
+  #sheet-title { padding-right: 40px; font-size: 22px; line-height: 1.25; }
+  #sheet .meta { margin-top: 8px; }
+  #sheet .hero + .meta { margin: 14px 0 24px; }
+  #sheet .actions { justify-content: flex-start; }
+  #sheet .curve { height: 160px; margin: 32px 0 60px; }
+  #sheet h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+  /* Too narrow for a notes column, so each note gets its own line */
+  #sheet .history { margin: 0; padding: 8px; }
+  #sheet .history tr { display: grid; grid-template-columns: 1fr 64px 72px 36px; align-items: center; padding: 4px 0 4px 8px; }
+  #sheet .history tr + tr { border-top: 1px solid var(--line-strong); }
+  #sheet .history td { display: block; width: auto; height: auto; min-width: 0; padding: 0; }
+  #sheet .history td:nth-child(4) { grid-area: 2 / 1 / 3 / 5; padding: 0 8px 6px 0; overflow-wrap: anywhere; }
+  #sheet .history td:nth-child(4):empty { display: none; }
+
   .toast, .tip { position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--on-ink); }
   .toast { left: 50%; bottom: 28px; max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 12px; font-size: 14px; font-weight: 500; opacity: 0; transform: translate(-50%, 8px); transition: opacity .18s, transform .18s; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -295,6 +319,9 @@
     .history td:nth-child(4) { min-width: 140px; }
     .topic-head { padding-right: 8px; }
     .set { grid-template-columns: minmax(0, 1fr); padding: 20px; }
+    #sheet { --from: 0 100%; width: 100vw; height: auto; max-height: 90dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
+    #sheet-body { padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); }
+    #sheet .actions .quiet { padding: 0 12px; }
     .toast { bottom: calc(80px + env(safe-area-inset-bottom)); width: max-content; }
   }
   @media (max-width: 560px) {
@@ -351,6 +378,7 @@
   <section id="tab-settings" hidden></section>
 </main>
 
+<dialog id="sheet" aria-labelledby="sheet-title"><div id="sheet-body"></div></dialog>
 <dialog id="log" aria-labelledby="log-title">
   <form method="dialog" id="log-form">
     <h2 id="log-title"></h2>

@@ -94,9 +94,10 @@ function dueText(info) {
   return `due in ${days}d`;
 }
 
-const lcLink = (p) => `<a class="title" href="https://leetcode.com/problems/${p.slug}/" target="_blank" rel="noopener">${esc(p.title)}</a>`;
+const lcUrl = (p) => `https://leetcode.com/problems/${p.slug}/`;
+const lcLink = (p) => `<a class="title" href="${lcUrl(p)}" target="_blank" rel="noopener">${esc(p.title)}</a>`;
 const icon = (path, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-const ICONS = { play: "M8 5v14l11-7z", check: "m5 12.5 4.5 4.5L19 7.5", chevron: "m6 9 6 6 6-6" };
+const ICONS = { play: "M8 5v14l11-7z", check: "m5 12.5 4.5 4.5L19 7.5", chevron: "m6 9 6 6 6-6", close: "M6 6l12 12M18 6 6 18", external: "M7 17 17 7M9 7h8v8" };
 const DIFF_LEVEL = { Easy: 1, Medium: 2, Hard: 3 };
 const diffTag = (d) => `<span class="diff"><svg viewBox="0 0 13 11" aria-hidden="true">${[1, 2, 3].map((n) =>
   `<rect x="${(n - 1) * 5}" y="${9 - n * 3}" width="3" height="${2 + n * 3}" rx="1"${n > DIFF_LEVEL[d] ? ' class="off"' : ""}/>`).join("")}</svg>${d}</span>`;
@@ -110,8 +111,12 @@ const fmtDate = (d) => {
   return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())} ${pad(x.getHours())}:${pad(x.getMinutes())}`;
 };
 
+// An open modal covers everything outside it, so the toast and tooltip move inside.
+const topLayer = () => $("#sheet[open]") ?? document.body;
+
 function toast(msg) {
   const t = $("#toast");
+  topLayer().append(t);
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(toast._t);
@@ -149,6 +154,7 @@ function render() {
   if (activeTab === "problems") renderProblems();
   if (activeTab === "summary") renderSummary();
   if (activeTab === "settings") renderSettings();
+  if ($("#sheet").open) renderSheet();
 }
 
 // Everything outside the active tab: nav counts, the start/timer button and the banner.
@@ -244,28 +250,31 @@ function renderReview() {
 }
 
 const lastSolve = (i) => `<span>${grade(i.lastGrade)} ${ago(i.daysSince)}</span>`;
+const facts = (i) => `<div class="meta">${lastSolve(i)}<span>${plural(i.reviews, "solve")}</span><span>${dueText(i)}</span></div>`;
 const startButtons = (p, kind) => `
   <button class="btn ${kind}" data-act="start" data-slug="${p.slug}">${icon(ICONS.play, "solid")}Start timer</button>
-  <button class="btn" data-act="log" data-slug="${p.slug}">Log</button>
-  <button class="btn quiet" data-act="skip" data-slug="${p.slug}">Skip</button>`;
+  <button class="btn" data-act="log" data-slug="${p.slug}">Log</button>`;
+const stopButtons = (p) => `
+  <button class="btn primary" data-act="stop" data-slug="${p.slug}">Done</button>
+  <button class="btn quiet" data-act="cancel-timer">Cancel timer</button>`;
+const skipButton = (p) => `<button class="btn quiet" data-act="skip" data-slug="${p.slug}">Skip</button>`;
+const isTiming = (p) => timer?.slug === p.slug;
+
+// The big number: understanding, or the stopwatch while this problem is being timed.
+const hero = (p) => isTiming(p)
+  ? `<div class="hero timer"><b data-timer>${timerText()}</b><span>counts as slow after ${store.settings.slowMinutes[p.difficulty]} minutes</span></div>`
+  : `<div class="hero"><b>${pct(p.info.score)}</b><span>chance you'd solve this cleanly right now</span></div>`;
 
 function leadCard(p) {
-  const i = p.info;
-  const running = timer?.slug === p.slug;
   return `<div class="panel lead">
     <div class="lead-main">
       ${lcLink(p)}
       <div class="meta">${diffTag(p.difficulty)}<span>${esc(p.topic)}</span></div>
-      ${running
-        ? `<div class="hero timer"><b data-timer>${timerText()}</b><span>counts as slow after ${store.settings.slowMinutes[p.difficulty]} minutes</span></div>`
-        : `<div class="hero"><b>${pct(i.score)}</b><span>chance you'd solve this cleanly right now</span></div>`}
-      <div class="meta">${lastSolve(i)}<span>${plural(i.reviews, "solve")}</span><span>${dueText(i)}</span></div>
-      <div class="actions">${running
-        ? `<button class="btn primary" data-act="stop" data-slug="${p.slug}">Done</button>
-           <button class="btn quiet" data-act="cancel-timer">Cancel timer</button>`
-        : startButtons(p, "primary")}</div>
+      ${hero(p)}
+      ${facts(p.info)}
+      <div class="actions">${isTiming(p) ? stopButtons(p) : startButtons(p, "primary") + skipButton(p)}</div>
     </div>
-    ${decayCurve(i)}
+    ${decayCurve(p.info)}
   </div>`;
 }
 
@@ -276,7 +285,7 @@ function sessionCard(p) {
     <div class="meta">${diffTag(p.difficulty)}<span>${esc(p.topic)}</span></div>
     ${meter(i.score)}
     <div class="meta">${lastSolve(i)}<span>${plural(i.reviews, "solve")}</span></div>
-    <div class="actions">${startButtons(p, "")}</div>
+    <div class="actions">${startButtons(p, "")}${skipButton(p)}</div>
   </div>`;
 }
 
@@ -311,11 +320,11 @@ function decayCurve(i) {
   </div>`;
 }
 
-// Shared by the review queue and the weakest-problems list.
+// Shared by the review queue and the weakest-problems list. Clicking a row opens its sheet.
 function problemTable(items) {
   return `<div class="panel"><table>
     <thead><tr><th>Problem</th><th>Topic</th><th>Understanding</th><th>Last solve</th><th>Next review</th><th></th></tr></thead>
-    <tbody class="rows">${items.map((p) => `<tr>
+    <tbody class="rows">${items.map((p) => `<tr data-act="open" data-slug="${p.slug}" tabindex="0">
       <td>${lcLink(p)} ${diffTag(p.difficulty)}</td>
       <td class="small muted">${esc(p.topic)}</td>
       <td>${meter(p.info.score)}</td>
@@ -671,6 +680,39 @@ function importData(json) {
   return added;
 }
 
+// ---------- problem sheet ----------
+
+let sheetSlug = null;
+
+function openSheet(slug) {
+  sheetSlug = slug;
+  renderSheet();
+  $("#sheet").showModal();
+}
+
+function renderSheet() {
+  // Deleting its last entry takes a problem out of the rotation, leaving nothing to show.
+  if (!attemptsOf(sheetSlug).length) return $("#sheet").close();
+  const p = { ...PROBLEMS[sheetSlug], info: infoFor(sheetSlug) };
+  $("#sheet-body").innerHTML = `
+    <button class="btn sm quiet close" data-act="close-sheet" aria-label="Close" title="Close">${icon(ICONS.close)}</button>
+    <h2 id="sheet-title">${esc(p.title)}</h2>
+    <div class="meta">${diffTag(p.difficulty)}<span>${esc(p.topic)}</span></div>
+    ${hero(p)}
+    ${facts(p.info)}
+    <div class="actions">${isTiming(p) ? stopButtons(p) : startButtons(p, "primary")}
+      <a class="btn quiet" href="${lcUrl(p)}" target="_blank" rel="noopener" aria-label="Open on LeetCode">LeetCode${icon(ICONS.external)}</a></div>
+    ${decayCurve(p.info)}
+    <h3>Past attempts</h3>
+    ${historyTable(p)}`;
+}
+
+$("#sheet").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+// The row may have been redrawn while the sheet was open, so hand focus back explicitly.
+$("#sheet").addEventListener("close", () => {
+  $(`#tab-${activeTab} tr[data-slug="${sheetSlug}"]`)?.focus({ preventScroll: true });
+});
+
 // ---------- log dialog ----------
 
 let logCtx = null;
@@ -735,8 +777,9 @@ $("#log-form").addEventListener("submit", (e) => {
 // ---------- actions ----------
 
 document.addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-act]");
-  if (!b) return;
+  // A link inside a clickable row is only a link.
+  const b = e.target.closest("a, [data-act]");
+  if (!b?.dataset.act) return;
   const slug = b.dataset.slug;
   switch (b.dataset.act) {
     case "fab-review": {
@@ -747,6 +790,12 @@ document.addEventListener("click", async (e) => {
       showTab("review");
       break;
     }
+    case "open":
+      openSheet(slug);
+      break;
+    case "close-sheet":
+      $("#sheet").close();
+      break;
     case "complete":
     case "log":
       openLog(slug);
@@ -848,6 +897,12 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.matches("tr[data-act]")) return;
+  e.preventDefault(); // otherwise the same key press lands on the sheet's close button
+  e.target.click();
+});
+
 // ---------- tooltip ----------
 
 document.addEventListener("pointerover", (e) => {
@@ -855,13 +910,14 @@ document.addEventListener("pointerover", (e) => {
   const tip = $("#tip");
   tip.hidden = !target;
   if (!target) return;
+  topLayer().append(tip);
   tip.textContent = target.dataset.tip;
   const r = target.getBoundingClientRect();
   const left = r.left + r.width / 2 - tip.offsetWidth / 2;
   tip.style.left = Math.max(8, Math.min(left, innerWidth - tip.offsetWidth - 8)) + "px";
   tip.style.top = r.top - tip.offsetHeight - 6 + "px";
 });
-document.addEventListener("scroll", () => { $("#tip").hidden = true; }, { passive: true });
+document.addEventListener("scroll", () => { $("#tip").hidden = true; }, { passive: true, capture: true });
 
 // ---------- progress file ----------
 // Mirrors the store into a progress.json you pick (File System Access API: Chrome, Edge),

@@ -52,6 +52,8 @@ String-template `innerHTML` per tab (Review, Problems, Summary, Settings), re-re
 - `renderChrome()` draws everything outside the active tab: nav badges (`#due-badge`, `#done-badge`), the banner, and `#start` (`data-act="fab-review"`), which shows the running timer in place of "Start review".
 - Settings changes call `renderChrome()`, and `writeFile` refreshes only `#file-card`. A full `render()` there would rebuild the form and drop focus mid-edit.
 - The first session problem gets `leadCard` (with `decayCurve`, which samples `recall()`); a problem being timed always leads. `problemTable` serves both the queue and the weakest list.
+- Clicking a `problemTable` row (`data-act="open"`) opens `#sheet`, a `<dialog>` with that problem's score, curve and history. `render()` redraws it while it's open. Links win over the row they sit in, because the click handler matches the nearest `a` or `[data-act]`.
+- A modal dialog covers everything outside it whatever the `z-index`, so `topLayer()` moves the toast and tooltip into the open sheet.
 - `data-tip="…"` on any element gives it a tooltip.
 
 ### Styling
