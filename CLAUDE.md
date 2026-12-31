@@ -47,17 +47,25 @@ Storage holds `problems[slug].attempts = [{date, minutes, solved, note?}]`. Grad
 
 ### Rendering
 
-String-template `innerHTML` per tab, re-rendered wholesale on every change; one delegated `click` handler dispatches on `data-act`. Escape all user text (notes, file names) with `esc()`.
+String-template `innerHTML` per tab (Review, Problems, Summary, Settings), re-rendered wholesale on every change; one delegated `click` handler dispatches on `data-act`. Escape all user text (notes, file names) with `esc()`.
+
+- `renderChrome()` draws everything outside the active tab: nav badges (`#due-badge`, `#done-badge`), the banner, and `#start` (`data-act="fab-review"`), which shows the running timer in place of "Start review".
+- Settings changes call `renderChrome()`, and `writeFile` refreshes only `#file-card`. A full `render()` there would rebuild the form and drop focus mid-edit.
+- The first session problem gets `leadCard` (with `decayCurve`, which samples `recall()`); a problem being timed always leads. `problemTable` serves both the queue and the weakest list.
+- `data-tip="…"` on any element gives it a tooltip.
 
 ### Styling
 
-Google Workspace-style Material 3 (the Gmail/Drive look), inline in `index.html`: app bar with a pill search, a left sidebar holding a "compose"-style FAB (`data-act="fab-review"`) and pill nav with badges (`#due-badge`, `#done-badge`, set in `render()`), and content on a white rounded `main` panel. Below 760px the sidebar becomes a horizontal scrolling row.
+Inline in `index.html`: slim top bar (nav, search, start button) over a centred column of white panels. No sidebar.
 
-- **Colors:** the `--gm-*` palette maps onto the app tokens (`--bg`, `--accent`, `--good`/`--ok`/`--bad`, …), and component rules reference only the app tokens. A new scheme means swapping the two `:root` blocks (light + `prefers-color-scheme: dark`).
-- **Buttons:** variants by class: `.primary` (filled), `.tonal`, `.text`, default (outlined). List containers use `.card.flat` (white with a hairline border).
-- **Icons:** inline SVG, never an icon font, so the app works offline.
-- **Search:** the app-bar search (`#q`) is the only search box. Typing switches to the Problems tab (`showTab`) and filters it.
+- **Colour means understanding, nothing else.** The interface is monochrome; `--good`/`--ok`/`--bad` appear only on marks (meters, dots, curves, topic strips), never on text. A tone class (`scoreTone()`, `GRADE_TONE`) sets `--c` and marks paint with it. Difficulty is therefore an uncoloured signal-bar icon (`diffTag`). `--live` is for the running timer and focus; `--danger` for destructive buttons.
+- **Score colours are colour-blind checked** as a set of three, per mode, against `--surface`. Green leans teal for that reason; re-check before changing one.
+- **Themes:** swap the two `:root` blocks (light + `prefers-color-scheme: dark`).
+- **Buttons:** default (outlined), `.primary` (filled; one per view), `.quiet` (borderless, for repeated rows).
+- **Offline:** system fonts and inline SVG icons only. Don't add web fonts or icon fonts.
+- **Search:** the top-bar search (`#q`) is the only search box. Typing switches to the Problems tab (`showTab`) and filters it.
+- **Breakpoints:** at 720px the nav becomes a fixed bottom bar and `.rows` tables become stacked cards; 1000, 860 and 560px only adjust columns.
 
 ## Mockups caveat
 
-`mockups/` holds alternative-theme previews (`themes/*.css` layered over a copy of `index.html`, with `seed.js` replacing `localStorage` by an in-memory shim so demos never touch real data). The generated HTML was built from the *pre-Material-3* `index.html`; rerunning `build.js` now layers themes over M3 styles and produces hybrids.
+`mockups/` holds alternative-theme previews (`themes/*.css` layered over a copy of `index.html`, with `seed.js` replacing `localStorage` by an in-memory shim so demos never touch real data). The generated HTML dates from two redesigns ago but loads the live `../app.js`, so the pages currently crash on load and render blank. Rerunning `build.js` makes them load again, but layers the themes over today's styles and produces hybrids.

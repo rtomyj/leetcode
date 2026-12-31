@@ -74,9 +74,10 @@ function rotation(now = Date.now()) {
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x) => Math.round(x * 100) + "%";
-const scoreClass = (x) => (x >= 0.85 ? "s-good" : x >= 0.7 ? "s-ok" : "s-bad");
-const scoreColor = (x) => `var(--${x >= 0.85 ? "good" : x >= 0.7 ? "ok" : "bad"})`;
-const GRADE_LABEL = { clean: "clean", slow: "slow", failed: "failed" };
+// Colour is reserved for understanding: a tone class sets --c, and marks (meters, dots,
+// curves) paint with it. Text stays in ink.
+const scoreTone = (x) => `t-${x >= 0.85 ? "good" : x >= 0.7 ? "ok" : "bad"}`;
+const GRADE_TONE = { clean: "t-good", slow: "t-ok", failed: "t-bad" };
 
 function ago(days) {
   if (days < 1) return "today";
@@ -94,7 +95,15 @@ function dueText(info) {
 }
 
 const lcLink = (p) => `<a class="title" href="https://leetcode.com/problems/${p.slug}/" target="_blank" rel="noopener">${esc(p.title)}</a>`;
-const diffChip = (p) => `<span class="chip d-${p.difficulty}">${p.difficulty}</span>`;
+const icon = (path, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const ICONS = { play: "M8 5v14l11-7z", check: "m5 12.5 4.5 4.5L19 7.5", chevron: "m6 9 6 6 6-6" };
+const DIFF_LEVEL = { Easy: 1, Medium: 2, Hard: 3 };
+const diffTag = (d) => `<span class="diff"><svg viewBox="0 0 13 11" aria-hidden="true">${[1, 2, 3].map((n) =>
+  `<rect x="${(n - 1) * 5}" y="${9 - n * 3}" width="3" height="${2 + n * 3}" rx="1"${n > DIFF_LEVEL[d] ? ' class="off"' : ""}/>`).join("")}</svg>${d}</span>`;
+const track = (x) => `<span class="track"><i style="--v:${x}"></i></span>`;
+const meter = (x) => `<span class="meter ${scoreTone(x)}">${track(x)}${pct(x)}</span>`;
+const grade = (g) => `<span class="grade ${GRADE_TONE[g]}">${g}</span>`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const fmtDate = (d) => {
   const x = new Date(d);
   const pad = (n) => String(n).padStart(2, "0");
@@ -114,45 +123,62 @@ function toast(msg) {
 let activeTab = "review";
 
 function showTab(tab) {
+  if (tab !== activeTab) window.scrollTo(0, 0);
   activeTab = tab;
-  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
-  for (const t of ["review", "problems", "summary"]) $(`#tab-${t}`).hidden = t !== activeTab;
+  document.querySelectorAll("nav button").forEach((x) => {
+    const on = x.dataset.tab === tab;
+    x.classList.toggle("active", on);
+    on ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current");
+  });
+  for (const t of ["review", "problems", "summary", "settings"]) $(`#tab-${t}`).hidden = t !== activeTab;
   render();
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 
-// The app-bar search always filters the Problems list, jumping there if needed.
+// The top-bar search always filters the Problems list, jumping there if needed.
 $("#q").addEventListener("input", (e) => {
   filter.q = e.target.value.toLowerCase();
   activeTab === "problems" ? renderProblems() : showTab("problems");
 });
 
 function render() {
-  const items = rotation();
-  const due = items.filter((i) => i.info.isDue).length;
-  $("#due-badge").textContent = due || "";
-  $("#done-badge").textContent = items.length || "";
-  renderBanner();
+  // Removing a problem mid-timer would otherwise leave a stopwatch with no card to stop it.
+  if (timer && !attemptsOf(timer.slug).length) setTimer(null);
+  renderChrome();
   if (activeTab === "review") renderReview();
   if (activeTab === "problems") renderProblems();
   if (activeTab === "summary") renderSummary();
+  if (activeTab === "settings") renderSettings();
+}
+
+// Everything outside the active tab: nav counts, the start/timer button and the banner.
+function renderChrome() {
+  const items = rotation();
+  $("#tip").hidden = true;
+  $("#due-badge").textContent = items.filter((i) => i.info.isDue).length || "";
+  $("#done-badge").textContent = items.length || "";
+  $("#start").innerHTML = timer
+    ? `<span class="live-dot"></span><span class="num" data-timer>${timerText()}</span><span class="name">${esc(PROBLEMS[timer.slug].title)}</span>`
+    : `${icon(ICONS.play, "solid")}<span>Start<span class="long"> review</span></span>`;
+  $("#start").setAttribute("aria-label", timer ? `Timer running: ${PROBLEMS[timer.slug].title}` : "Start review");
+  renderBanner();
 }
 
 function renderBanner() {
   const n = Object.keys(store.problems).length;
   const stale = !store.lastExport || Date.now() - store.lastExport > 7 * DAY_MS;
-  const banner = (msg, buttons) => `<div class="banner"><span>${msg}</span>${buttons}</div>`;
+  const banner = (msg, buttons) => `<div class="banner"><span>${msg}</span><div class="actions">${buttons}</div></div>`;
   let html = "";
   if (fileSync.status === "needs-permission") {
     html = banner(`Reconnect <strong>${esc(fileSync.name)}</strong> to keep saving your progress to it.`,
-      `<button class="btn sm primary" data-act="file-reconnect">Reconnect</button>`);
+      `<button class="btn sm" data-act="file-reconnect">Reconnect</button>`);
   } else if (fileSync.status === "error") {
     html = banner(`Couldn't read <strong>${esc(fileSync.name)}</strong>, so it was left untouched. Pick a valid progress file.`,
       `<button class="btn sm" data-act="file-open">Open file…</button>`);
   } else if (fileSync.status === "off" && fileSync.supported && n >= 1) {
     html = banner("Your history is only in this browser. Save it to a <strong>progress.json</strong> you can commit.",
-      `<button class="btn sm primary" data-act="file-create">Create progress.json</button>
-       <button class="btn sm" data-act="file-open">Open existing…</button>`);
+      `<button class="btn sm" data-act="file-create">Create progress.json</button>
+       <button class="btn sm quiet" data-act="file-open">Open existing…</button>`);
   } else if (fileSync.status === "off" && n >= 3 && stale) {
     html = banner("Your history lives only in this browser. Download <strong>progress.json</strong> now and then.",
       `<button class="btn sm" data-act="download-file">Download progress.json</button>`);
@@ -178,8 +204,7 @@ function timerText() {
 }
 
 setInterval(() => {
-  const el = document.querySelector("[data-timer]");
-  if (el && timer) el.textContent = timerText();
+  if (timer) document.querySelectorAll("[data-timer]").forEach((el) => { el.textContent = timerText(); });
 }, 1000);
 
 // ---------- review tab ----------
@@ -190,86 +215,139 @@ function renderReview() {
   const el = $("#tab-review");
   const items = rotation();
   if (!items.length) {
-    el.innerHTML = `<div class="empty"><p><strong>No problems in your rotation yet.</strong></p>
-      <p>Solve a problem on NeetCode, then mark it complete in the <strong>Problems</strong> tab.
-      It'll start showing up here for review.</p></div>`;
+    el.innerHTML = `<div class="panel empty"><h2>No problems in your rotation yet</h2>
+      <p>Solve a problem on NeetCode, then mark it completed in the Problems tab. It will start showing up here for review.</p>
+      <button class="btn primary" data-act="fab-review">Browse problems</button></div>`;
     return;
   }
   const due = items.filter((i) => i.info.isDue);
   const pool = sessionPool(items).filter((i) => !skipped.has(i.slug));
-  const session = pickSession(pool, store.settings.sessionSize);
-  const extra = due.length === 0;
+  let session = pickSession(pool, store.settings.sessionSize);
+  // The problem being timed always leads, even if it would no longer be picked.
+  const running = items.find((i) => i.slug === timer?.slug);
+  if (running) session = [running, ...session.filter((i) => i !== running)].slice(0, store.settings.sessionSize);
+  const [lead, ...rest] = session;
 
   el.innerHTML = `
-    <h2>Today's session</h2>
-    <p class="muted small">${due.length} due · ${items.length} in rotation${
-      extra ? " · nothing is due — these are the closest, if you want extra practice" : ""}</p>
-    <div class="grid">${session.map(sessionCard).join("") || `<div class="muted">All skipped. <button class="btn sm" data-act="unskip">Reset</button></div>`}</div>
-    <h2>Full queue</h2>
-    <div class="card flat table-wrap">
-      <table>
-        <thead><tr><th>Problem</th><th>Topic</th><th class="num">Score</th><th>Last</th><th>Next</th><th></th></tr></thead>
-        <tbody>${[...items].sort((a, b) => priority(b.info) - priority(a.info)).map(queueRow).join("")}</tbody>
-      </table>
+    <div class="page-head"><div>
+      <h1>Today's session</h1>
+      <p>${due.length} due · ${items.length} in rotation${
+        due.length ? "" : " · nothing is due, so these are the closest if you want extra practice"}</p>
+    </div></div>
+    ${lead ? leadCard(lead) : `<div class="panel empty"><h2>All skipped</h2><p>You skipped everything in today's session.</p>
+      <button class="btn" data-act="unskip">Reset</button></div>`}
+    ${rest.length ? `<div class="next-up">${rest.map(sessionCard).join("")}</div>` : ""}
+    <div class="section">
+      <h2>Full queue</h2>
+      ${problemTable([...items].sort((a, b) => priority(b.info) - priority(a.info)))}
     </div>`;
+}
+
+const lastSolve = (i) => `<span>${grade(i.lastGrade)} ${ago(i.daysSince)}</span>`;
+const startButtons = (p, kind) => `
+  <button class="btn ${kind}" data-act="start" data-slug="${p.slug}">${icon(ICONS.play, "solid")}Start timer</button>
+  <button class="btn" data-act="log" data-slug="${p.slug}">Log</button>
+  <button class="btn quiet" data-act="skip" data-slug="${p.slug}">Skip</button>`;
+
+function leadCard(p) {
+  const i = p.info;
+  const running = timer?.slug === p.slug;
+  return `<div class="panel lead">
+    <div class="lead-main">
+      ${lcLink(p)}
+      <div class="meta">${diffTag(p.difficulty)}<span>${esc(p.topic)}</span></div>
+      ${running
+        ? `<div class="hero timer"><b data-timer>${timerText()}</b><span>counts as slow after ${store.settings.slowMinutes[p.difficulty]} minutes</span></div>`
+        : `<div class="hero"><b>${pct(i.score)}</b><span>chance you'd solve this cleanly right now</span></div>`}
+      <div class="meta">${lastSolve(i)}<span>${plural(i.reviews, "solve")}</span><span>${dueText(i)}</span></div>
+      <div class="actions">${running
+        ? `<button class="btn primary" data-act="stop" data-slug="${p.slug}">Done</button>
+           <button class="btn quiet" data-act="cancel-timer">Cancel timer</button>`
+        : startButtons(p, "primary")}</div>
+    </div>
+    ${decayCurve(i)}
+  </div>`;
 }
 
 function sessionCard(p) {
   const i = p.info;
-  const running = timer?.slug === p.slug;
-  return `<div class="card">
+  return `<div class="panel">
     <div>${lcLink(p)}</div>
-    <div class="meta">${diffChip(p)}<span class="chip">${esc(p.topic)}</span></div>
-    <div class="big-score score ${scoreClass(i.score)}">${pct(i.score)}</div>
-    <div class="meta muted">
-      <span>last <span class="g-${i.lastGrade}">${GRADE_LABEL[i.lastGrade]}</span> ${ago(i.daysSince)}</span>
-      <span>· ${i.reviews} solve${i.reviews === 1 ? "" : "s"}</span>
-    </div>
-    ${running ? `<div class="timer" data-timer>${timerText()}</div>` : ""}
-    <div class="row-actions">
-      ${running
-        ? `<button class="btn primary" data-act="stop" data-slug="${p.slug}">Done</button>
-           <button class="btn text" data-act="cancel-timer">Cancel timer</button>`
-        : `<button class="btn primary" data-act="start" data-slug="${p.slug}">Start timer</button>
-           <button class="btn tonal" data-act="log" data-slug="${p.slug}">Log</button>
-           <button class="btn text" data-act="skip" data-slug="${p.slug}">Skip</button>`}
-    </div>
+    <div class="meta">${diffTag(p.difficulty)}<span>${esc(p.topic)}</span></div>
+    ${meter(i.score)}
+    <div class="meta">${lastSolve(i)}<span>${plural(i.reviews, "solve")}</span></div>
+    <div class="actions">${startButtons(p, "")}</div>
   </div>`;
 }
 
-function queueRow(p) {
-  const i = p.info;
-  return `<tr>
-    <td>${lcLink(p)} <span class="small d-${p.difficulty}">${p.difficulty[0]}</span></td>
-    <td class="small muted">${esc(p.topic)}</td>
-    <td class="num score ${scoreClass(i.score)}">${pct(i.score)}</td>
-    <td class="small"><span class="g-${i.lastGrade}">${GRADE_LABEL[i.lastGrade]}</span> <span class="muted">${ago(i.daysSince)}</span></td>
-    <td class="small ${i.isDue ? "s-bad" : "muted"}">${dueText(i)}</td>
-    <td><button class="btn sm" data-act="log" data-slug="${p.slug}">Log</button></td>
-  </tr>`;
+// The model's forgetting curve since the last solve: solid up to today, faded after.
+function decayCurve(i) {
+  const span = Math.max(i.daysSince * 1.35, i.stability * 2.5);
+  const x = (days) => (days / span) * 100;
+  const y = (days) => (1 - recall(i.stability, days)) * 100;
+  const path = (from, to) => "M" + Array.from({ length: 41 }, (_, k) => {
+    const d = from + ((to - from) * k) / 40;
+    return `${x(d).toFixed(2)} ${y(d).toFixed(2)}`;
+  }).join("L");
+  const now = x(i.daysSince);
+  const limit = (1 - TARGET_RECALL) * 100;
+  const since = (d) => (d < 2 ? plural(Math.round(d * 24), "hour") : plural(Math.round(d), "day"));
+  const hits = Array.from({ length: 30 }, (_, k) => {
+    const d = (span * (k + 0.5)) / 30;
+    return `<i data-tip="${since(d)} after last solve: ${pct(recall(i.stability, d))}"></i>`;
+  }).join("");
+  return `<div class="curve ${scoreTone(i.score)}" role="img" aria-label="Forgetting curve: ${pct(i.score)} today, review due at ${pct(TARGET_RECALL)}">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <path class="area" d="${path(0, i.daysSince)}L${now} 100L0 100Z"/>
+      <path class="limit" d="M0 ${limit}H100"/>
+      <path class="ahead" d="${path(i.daysSince, span)}"/>
+      <path d="${path(0, i.daysSince)}"/>
+    </svg>
+    <span class="lbl" style="right:0;bottom:calc(${100 - limit}% + 1px)">Review at ${pct(TARGET_RECALL)}</span>
+    ${now > 24 ? `<span class="lbl" style="left:0;top:calc(100% + 6px)">Last solve</span>` : ""}
+    <span class="lbl" style="left:max(${now}%, 18px);top:calc(100% + 6px);transform:translateX(-50%)">Today</span>
+    <div class="hits">${hits}</div>
+    <span class="now" style="left:${now}%;top:${y(i.daysSince)}%"></span>
+  </div>`;
+}
+
+// Shared by the review queue and the weakest-problems list.
+function problemTable(items) {
+  return `<div class="panel"><table>
+    <thead><tr><th>Problem</th><th>Topic</th><th>Understanding</th><th>Last solve</th><th>Next review</th><th></th></tr></thead>
+    <tbody class="rows">${items.map((p) => `<tr>
+      <td>${lcLink(p)} ${diffTag(p.difficulty)}</td>
+      <td class="small muted">${esc(p.topic)}</td>
+      <td>${meter(p.info.score)}</td>
+      <td class="small muted">${lastSolve(p.info)}</td>
+      <td class="small${p.info.isDue ? "" : " muted"}">${dueText(p.info)}</td>
+      <td><button class="btn sm quiet" data-act="log" data-slug="${p.slug}">Log</button></td>
+    </tr>`).join("")}</tbody>
+  </table></div>`;
 }
 
 // ---------- problems tab ----------
 
 let filter = { q: "", show: "all" };
 
+const FILTERS = { all: "All", done: "Completed", todo: "Not yet" };
+
 function renderProblems() {
   const el = $("#tab-problems");
-  const done = Object.keys(store.problems).length;
-  if (!el.querySelector("#show")) {
+  if (!el.querySelector("#plist")) {
     el.innerHTML = `
-      <div class="toolbar" style="justify-content:space-between">
-        <h2 style="margin:0">All problems <span class="muted small" id="done-count"></span></h2>
-        <select id="show">
-          <option value="all">All</option>
-          <option value="done">Completed</option>
-          <option value="todo">Not yet</option>
-        </select>
+      <div class="page-head">
+        <div><h1>Problems</h1><p id="done-count"></p></div>
+        <div class="seg" role="group" aria-label="Show">${Object.entries(FILTERS).map(([key, label]) =>
+          `<button data-act="filter" data-show="${key}">${label}</button>`).join("")}</div>
       </div>
       <div id="plist"></div>`;
-    $("#show").addEventListener("change", (e) => { filter.show = e.target.value; renderProblems(); });
   }
-  $("#done-count").textContent = `· ${done}/150 completed`;
+  el.querySelectorAll("[data-show]").forEach((b) => {
+    b.classList.toggle("on", b.dataset.show === filter.show);
+    b.setAttribute("aria-pressed", b.dataset.show === filter.show);
+  });
+  $("#done-count").textContent = `${Object.keys(store.problems).length} of 150 completed`;
 
   const now = Date.now();
   const starts = rotationStarts();
@@ -285,11 +363,11 @@ function renderProblems() {
     });
     if (!visible.length) return "";
     return `<div class="topic">
-      <div class="topic-head"><h3>${esc(topic)}</h3>
-        <span class="small muted">${doneHere.length}/${all.length}${avg !== null ? ` · <span class="score ${scoreClass(avg)}">${pct(avg)}</span>` : ""}</span></div>
-      <div class="card flat">${visible.map((p) => problemRow(p, now, starts)).join("")}</div>
+      <div class="topic-head"><h2>${esc(topic)}</h2>
+        <span>${avg !== null ? meter(avg) : ""}<span class="small muted num">${doneHere.length}/${all.length}</span></span></div>
+      <div class="panel">${visible.map((p) => problemRow(p, now, starts)).join("")}</div>
     </div>`;
-  }).join("") || `<div class="empty">No matches.</div>`;
+  }).join("") || `<div class="panel empty"><h2>No matches</h2><p>Try a different search or filter.</p></div>`;
 }
 
 const openHistory = new Set();
@@ -297,18 +375,20 @@ const openHistory = new Set();
 function problemRow(p, now, starts) {
   const attempts = attemptsOf(p.slug);
   if (!attempts.length) {
-    return `<div class="prob todo"><span class="dot"></span>
-      <span class="name">${lcLink(p)}</span>${diffChip(p)}
-      <button class="btn sm" data-act="complete" data-slug="${p.slug}">Mark completed</button></div>`;
+    return `<div class="prob todo"><span class="check"></span>
+      <span class="name">${lcLink(p)}</span>${diffTag(p.difficulty)}
+      <span class="actions"><button class="btn sm quiet" data-act="complete" data-slug="${p.slug}">Mark completed</button></span></div>`;
   }
   const i = infoFor(p.slug, now, starts);
   const open = openHistory.has(p.slug);
-  return `<div class="prob"><span class="dot" style="background:${scoreColor(i.score)}"></span>
-    <span class="name">${lcLink(p)}</span>${diffChip(p)}
-    <span class="score small ${scoreClass(i.score)}">${pct(i.score)}</span>
-    <span class="small muted">${dueText(i)}</span>
-    <button class="btn sm" data-act="log" data-slug="${p.slug}">Log review</button>
-    <button class="btn sm" data-act="history" data-slug="${p.slug}">${open ? "Hide" : "History"} (${attempts.length})</button>
+  return `<div class="prob"><span class="check">${icon(ICONS.check)}</span>
+    <span class="name">${lcLink(p)}</span>${diffTag(p.difficulty)}
+    ${meter(i.score)}
+    <span class="small${i.isDue ? "" : " muted"}">${dueText(i)}</span>
+    <span class="actions">
+      <button class="btn sm quiet" data-act="log" data-slug="${p.slug}">Log review</button>
+      <button class="btn sm quiet" data-act="history" data-slug="${p.slug}" aria-expanded="${open}">History (${attempts.length})${icon(ICONS.chevron, "chev")}</button>
+    </span>
     ${open ? historyTable(p) : ""}
   </div>`;
 }
@@ -317,14 +397,12 @@ function historyTable(p) {
   const rows = attemptsOf(p.slug)
     .map((a, idx) => ({ a, idx }))
     .sort((x, y) => new Date(y.a.date) - new Date(x.a.date))
-    .map(({ a, idx }) => {
-      const g = gradeAttempt(a.minutes, a.solved, p.difficulty, store.settings);
-      return `<tr><td>${fmtDate(a.date)}</td><td>${a.minutes} min</td><td class="g-${g}">${GRADE_LABEL[g]}</td>
+    .map(({ a, idx }) => `<tr><td class="num">${fmtDate(a.date)}</td><td class="num">${a.minutes} min</td>
+        <td>${grade(gradeAttempt(a.minutes, a.solved, p.difficulty, store.settings))}</td>
         <td class="muted">${esc(a.note || "")}</td>
-        <td><button class="btn sm danger" data-act="del-attempt" data-slug="${p.slug}" data-idx="${idx}" title="Delete entry">×</button></td></tr>`;
-    }).join("");
+        <td><button class="btn sm quiet danger" data-act="del-attempt" data-slug="${p.slug}" data-idx="${idx}" aria-label="Delete entry" title="Delete entry">×</button></td></tr>`).join("");
   return `<div class="history"><table>${rows}</table>
-    <button class="btn sm danger" data-act="remove" data-slug="${p.slug}">Remove from rotation</button></div>`;
+    <button class="btn sm quiet danger" data-act="remove" data-slug="${p.slug}">Remove from rotation</button></div>`;
 }
 
 // ---------- summary tab ----------
@@ -376,69 +454,93 @@ function renderSummary() {
     if (idx >= 0 && idx < 30) days[idx]++;
   }
   const maxDay = Math.max(1, ...days);
+  const solves30 = plural(days.reduce((a, b) => a + b, 0), "solve");
 
-  const bar = (label, value) => `<div class="barrow">
-    <span>${label}</span>
-    <div class="track">${value !== null ? `<div class="fill" style="width:${value * 100}%;background:${scoreColor(value)}"></div>` : ""}</div>
-    <span class="num small ${value !== null ? "score " + scoreClass(value) : "muted"}" style="text-align:right">${value !== null ? pct(value) : "—"}</span>
-  </div>`;
+  const scores = Object.fromEntries(s.items.map((p) => [p.slug, p.info.score]));
+  const stat = (name, value, sub) => `<div class="stat"><div>${name}</div><b>${value}</b><small>${sub}</small></div>`;
+  const cell = ([slug, title]) => (slug in scores
+    ? `<span class="cell ${scoreTone(scores[slug])}" style="--v:${scores[slug]}" data-tip="${esc(title)}: ${pct(scores[slug])}"></span>`
+    : `<span class="cell none" data-tip="${esc(title)}: not done yet"></span>`);
+  const avgText = (avg) => (avg === null ? `<span class="muted">—</span>` : `<b>${pct(avg)}</b>`);
 
   el.innerHTML = `
-    <h2>Summary</h2>
-    <div class="tiles">
-      <div class="card tile"><div class="num ${s.completed ? scoreClass(s.avgScore) : ""}">${s.completed ? pct(s.avgScore) : "—"}</div><div class="lbl">Avg understanding of what you've done</div></div>
-      <div class="card tile"><div class="num">${pct(s.readiness)}</div><div class="lbl">Readiness across all 150</div></div>
-      <div class="card tile"><div class="num">${s.completed}<span class="muted" style="font-size:16px">/150</span></div><div class="lbl">Completed</div></div>
-      <div class="card tile"><div class="num">${s.due}</div><div class="lbl">Due for review</div></div>
-      <div class="card tile"><div class="num">${s.struggling}</div><div class="lbl">Struggling (&lt;70% or last failed)</div></div>
-      <div class="card tile"><div class="num">${s.reviews7d}</div><div class="lbl">Solves in last 7 days</div></div>
+    <div class="page-head"><h1>Summary</h1></div>
+    <div class="panel stats">
+      ${stat("Understanding", s.completed ? pct(s.avgScore) : "—", "average of what you've done")}
+      ${stat("Readiness", pct(s.readiness), "across all 150")}
+      ${stat("Completed", s.completed, "of 150 problems")}
+      ${stat("Due", s.due, "for review now")}
+      ${stat("Struggling", s.struggling, "under 70% or last failed")}
+      ${stat("Solves", s.reviews7d, "in the last 7 days")}
     </div>
-    <p class="small muted">Understanding = estimated chance you'd solve the problem cleanly right now. It drops over time, more slowly the more problems are in rotation, and rebounds when you review.
-      Readiness counts problems you haven't done as 0%.</p>
+    <p class="note">Understanding is the estimated chance you'd solve a problem cleanly right now. It drops over time, more slowly the more problems are in rotation, and rebounds when you review. Readiness counts problems you haven't done as 0%.</p>
 
-    <h2>By topic</h2>
-    <div class="card">
-      ${s.byTopic.map((t) => bar(`${esc(t.topic)} <span class="muted small">${t.done}/${t.total}</span>`, t.avg)).join("")}
-    </div>
-
-    <h2>By difficulty</h2>
-    <div class="card">${s.byDiff.map((d) => bar(`<span class="d-${d.difficulty}">${d.difficulty}</span> <span class="muted small">${d.done}</span>`, d.avg)).join("")}</div>
-
-    ${weakest.length ? `<h2>Weakest problems</h2>
-    <div class="card flat table-wrap"><table>
-      <thead><tr><th>Problem</th><th>Topic</th><th class="num">Score</th><th>Last</th><th></th></tr></thead>
-      <tbody>${weakest.map((p) => `<tr><td>${lcLink(p)}</td><td class="small muted">${esc(p.topic)}</td>
-        <td class="num score ${scoreClass(p.info.score)}">${pct(p.info.score)}</td>
-        <td class="small g-${p.info.lastGrade}">${GRADE_LABEL[p.info.lastGrade]}</td>
-        <td><button class="btn sm" data-act="log" data-slug="${p.slug}">Log</button></td></tr>`).join("")}</tbody>
-    </table></div>` : ""}
-
-    <h2>Last 30 days</h2>
-    <div class="card">
-      <div class="activity">${days.map((n, i) => `<div class="${n ? "" : "zero"}" style="height:${(n / maxDay) * 100}%" title="${n} solve${n === 1 ? "" : "s"}, ${29 - i}d ago"></div>`).join("")}</div>
-      <div class="small muted" style="display:flex;justify-content:space-between;margin-top:4px"><span>30d ago</span><span>today</span></div>
-    </div>
-
-    <h2>Progress file</h2>
-    <div class="card">${fileCard()}</div>
-
-    <h2>Export &amp; data</h2>
-    <div class="card">
-      <div class="toolbar">
-        <button class="btn primary" data-act="copy-ai">Copy AI report</button>
-        <button class="btn" data-act="download-ai">Download AI report (.md)</button>
-        <button class="btn" data-act="export">Export backup (.json)</button>
-        <button class="btn" data-act="import">Import .json</button>
+    <div class="cols">
+      <div class="panel pad">
+        <h2>By topic</h2>
+        ${s.byTopic.map((t) => `<div class="trow"><span>${esc(t.topic)}</span>
+          <span class="strip" role="img" aria-label="${t.done} of ${t.total} done${t.avg === null ? "" : `, average ${pct(t.avg)}`}">${NEETCODE_150[t.topic].map(cell).join("")}</span>
+          <span class="small muted">${t.done}/${t.total}</span>${avgText(t.avg)}</div>`).join("")}
+        <div class="legend"><span>One bar per problem:</span><span class="grade t-good">85% and up</span><span class="grade t-ok">70–84%</span><span class="grade t-bad">under 70%</span><span class="grade none">not done</span></div>
       </div>
-      <p class="small muted">The AI report is Markdown with your stats, every problem's history and a ready-made prompt. Paste it into Claude or another AI tool.
-        The JSON backup is lossless and can be imported back here (merged with what's already here).</p>
-      <h3 style="font-size:14px;margin:18px 0 8px">Settings</h3>
-      <div class="settings">
-        <label>Slow if Easy &gt; (min)<input type="number" min="1" data-set="Easy" value="${store.settings.slowMinutes.Easy}"></label>
-        <label>Medium &gt;<input type="number" min="1" data-set="Medium" value="${store.settings.slowMinutes.Medium}"></label>
-        <label>Hard &gt;<input type="number" min="1" data-set="Hard" value="${store.settings.slowMinutes.Hard}"></label>
-        <label>Session size<input type="number" min="1" max="20" data-set="sessionSize" value="${store.settings.sessionSize}"></label>
-        <button class="btn danger" data-act="reset">Erase all data</button>
+      <div class="stack">
+        <div class="panel pad">
+          <h2>By difficulty</h2>
+          ${s.byDiff.map((d) => `<div class="drow ${d.avg === null ? "" : scoreTone(d.avg)}">${diffTag(d.difficulty)}${track(d.avg ?? 0)}
+            <span class="small muted">${d.done}</span>${avgText(d.avg)}</div>`).join("")}
+        </div>
+        <div class="panel pad">
+          <h2>Last 30 days <span class="small muted">${solves30}</span></h2>
+          <div class="activity" role="img" aria-label="${solves30} in the last 30 days">${days.map((n, i) =>
+            `<i style="--v:${n / maxDay}" data-tip="${plural(n, "solve")}, ${ago(29 - i)}"></i>`).join("")}</div>
+          <div class="ends"><span>30 days ago</span><span>Today</span></div>
+        </div>
+        <div class="panel pad">
+          <h2>AI report</h2>
+          <p class="small muted">Your stats, every problem's history and a ready-made prompt, as Markdown. Paste it into Claude or another AI tool.</p>
+          <div class="actions">
+            <button class="btn" data-act="copy-ai">Copy report</button>
+            <button class="btn quiet" data-act="download-ai">Download .md</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    ${weakest.length ? `<div class="section"><h2>Weakest problems</h2>${problemTable(weakest)}</div>` : ""}`;
+}
+
+// ---------- settings tab ----------
+
+function renderSettings() {
+  const el = $("#tab-settings");
+  const { slowMinutes, sessionSize } = store.settings;
+  const field = (label, key, value, max = "") => `<label>${label}<input type="number" min="1"${max} data-set="${key}" value="${value}"></label>`;
+  el.innerHTML = `
+    <div class="page-head"><h1>Settings</h1></div>
+    <div class="panel">
+      <div class="set">
+        <div><h2>Reviews</h2><p class="small muted">A correct solve over the time limit counts as slow. Changing a limit regrades your whole history.</p></div>
+        <div class="fields">
+          ${field("Easy limit (min)", "Easy", slowMinutes.Easy)}
+          ${field("Medium limit (min)", "Medium", slowMinutes.Medium)}
+          ${field("Hard limit (min)", "Hard", slowMinutes.Hard)}
+          ${field("Session size", "sessionSize", sessionSize, ' max="20"')}
+        </div>
+      </div>
+      <div class="set">
+        <div><h2>Progress file</h2><p class="small muted">Put the file in your repo and commit it.</p></div>
+        <div id="file-card">${fileCard()}</div>
+      </div>
+      <div class="set">
+        <div><h2>Backup</h2><p class="small muted">A lossless copy of everything. Importing merges it with what's already here.</p></div>
+        <div class="actions">
+          <button class="btn" data-act="export">Export backup (.json)</button>
+          <button class="btn" data-act="import">Import .json</button>
+        </div>
+      </div>
+      <div class="set">
+        <div><h2>Erase all data</h2><p class="small muted">Removes every problem and solve from this browser and the connected file.</p></div>
+        <div class="actions"><button class="btn danger" data-act="reset">Erase all data</button></div>
       </div>
     </div>`;
 
@@ -447,9 +549,11 @@ function renderSummary() {
       const v = Math.max(1, parseInt(inp.value, 10) || 1);
       if (inp.dataset.set === "sessionSize") store.settings.sessionSize = v;
       else store.settings.slowMinutes[inp.dataset.set] = v;
+      inp.value = v;
       save();
       toast("Settings saved, history regraded");
-      render();
+      // Not render(): rebuilding the form would drop focus from the field you tabbed to.
+      renderChrome();
     })
   );
 }
@@ -580,7 +684,7 @@ function openLog(slug, minutes) {
     ? "This first solve adds the problem to your review rotation."
     : `${p.difficulty} · counts as slow above ${store.settings.slowMinutes[p.difficulty]} min`;
   $("#log-min").value = minutes ?? "";
-  $("#log-date").value = fmtDate(new Date());
+  $("#log-date").value = fmtDate(new Date()).replace(" ", "T");
   $("#log-note").value = "";
   setSolved(true);
   $("#log").showModal();
@@ -589,7 +693,11 @@ function openLog(slug, minutes) {
 
 function setSolved(v) {
   logCtx.solved = v;
-  document.querySelectorAll("[data-solved]").forEach((b) => b.classList.toggle("on", (b.dataset.solved === "1") === v));
+  document.querySelectorAll("[data-solved]").forEach((b) => {
+    const on = (b.dataset.solved === "1") === v;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on);
+  });
   updateGradePreview();
 }
 
@@ -597,12 +705,10 @@ function updateGradePreview() {
   if (!logCtx) return;
   const m = parseInt($("#log-min").value, 10);
   const p = PROBLEMS[logCtx.slug];
-  if (!logCtx.solved) return ($("#log-grade").innerHTML = `Counts as <strong class="g-failed">failed</strong>: comes back soon.`);
-  if (!m) return ($("#log-grade").textContent = "");
-  const g = gradeAttempt(m, true, p.difficulty, store.settings);
-  $("#log-grade").innerHTML = g === "clean"
-    ? `Counts as <strong class="g-clean">clean</strong>: the review interval grows.`
-    : `Counts as <strong class="g-slow">slow</strong>: a partial struggle, so it stays in close rotation.`;
+  const g = gradeAttempt(m, logCtx.solved, p.difficulty, store.settings);
+  const effect = { clean: "the review interval grows", slow: "it comes back sooner than a clean solve", failed: "it comes back soon" }[g];
+  $("#log-grade").innerHTML = m || g === "failed"
+    ? `<span class="grade ${GRADE_TONE[g]}">Counts as</span> <strong>${g}</strong>: ${effect}.` : "";
 }
 
 document.querySelectorAll("[data-solved]").forEach((b) => b.addEventListener("click", () => setSolved(b.dataset.solved === "1")));
@@ -611,9 +717,9 @@ $("#log-cancel").addEventListener("click", () => $("#log").close());
 
 $("#log-form").addEventListener("submit", (e) => {
   const minutes = parseInt($("#log-min").value, 10);
-  const date = new Date($("#log-date").value.replace(" ", "T"));
+  const date = new Date($("#log-date").value);
   if (!minutes || minutes < 1) { e.preventDefault(); return; }
-  if (isNaN(date)) { e.preventDefault(); toast("Date should look like 2026-10-27 14:30"); return; }
+  if (isNaN(date)) { e.preventDefault(); toast("Pick a date and time"); return; }
   const note = $("#log-note").value.trim();
   (store.problems[logCtx.slug] ??= { attempts: [] }).attempts.push({
     date: date.toISOString(), minutes, solved: logCtx.solved, ...(note ? { note } : {}),
@@ -664,6 +770,10 @@ document.addEventListener("click", async (e) => {
     case "unskip":
       skipped.clear();
       render();
+      break;
+    case "filter":
+      filter.show = b.dataset.show;
+      renderProblems();
       break;
     case "history":
       openHistory.has(slug) ? openHistory.delete(slug) : openHistory.add(slug);
@@ -738,6 +848,21 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+// ---------- tooltip ----------
+
+document.addEventListener("pointerover", (e) => {
+  const target = e.target.closest("[data-tip]");
+  const tip = $("#tip");
+  tip.hidden = !target;
+  if (!target) return;
+  tip.textContent = target.dataset.tip;
+  const r = target.getBoundingClientRect();
+  const left = r.left + r.width / 2 - tip.offsetWidth / 2;
+  tip.style.left = Math.max(8, Math.min(left, innerWidth - tip.offsetWidth - 8)) + "px";
+  tip.style.top = r.top - tip.offsetHeight - 6 + "px";
+});
+document.addEventListener("scroll", () => { $("#tip").hidden = true; }, { passive: true });
+
 // ---------- progress file ----------
 // Mirrors the store into a progress.json you pick (File System Access API: Chrome, Edge),
 // so history survives clearing browser data and can be committed to git. The file
@@ -756,9 +881,9 @@ function fileText() {
 
 function fileCard() {
   if (!fileSync.supported) {
-    return `<p class="small muted" style="margin-top:0">This browser can't save to files directly (use Chrome or Edge for that).
+    return `<p class="small muted">This browser can't save to files directly (use Chrome or Edge for that).
       Download <strong>progress.json</strong> into this folder and commit it; use <em>Import .json</em> to load it back.</p>
-      <button class="btn" data-act="download-file">Download progress.json</button>`;
+      <div class="actions"><button class="btn" data-act="download-file">Download progress.json</button></div>`;
   }
   const status = {
     on: `Saving to <strong>${esc(fileSync.name)}</strong>${fileSync.lastWrite ? ` · last saved ${fmtDate(fileSync.lastWrite).slice(11)}` : ""}. Commit it whenever you like.`,
@@ -766,14 +891,14 @@ function fileCard() {
     error: `Couldn't read <strong>${esc(fileSync.name)}</strong>; it was left untouched.`,
     off: "Not connected. Your history is only in this browser.",
   }[fileSync.status];
-  return `<p class="small" style="margin-top:0">${status}</p>
-    <div class="toolbar">
-      ${fileSync.status === "needs-permission" ? `<button class="btn primary" data-act="file-reconnect">Reconnect</button>` : ""}
-      ${fileSync.status === "off" ? `<button class="btn primary" data-act="file-create">Create progress.json</button>` : ""}
+  return `<p class="small">${status}</p>
+    <div class="actions">
+      ${fileSync.status === "needs-permission" ? `<button class="btn" data-act="file-reconnect">Reconnect</button>` : ""}
+      ${fileSync.status === "off" ? `<button class="btn" data-act="file-create">Create progress.json</button>` : ""}
       <button class="btn" data-act="file-open">${fileSync.status === "off" ? "Open existing…" : "Switch file…"}</button>
-      ${fileSync.handle ? `<button class="btn text" data-act="file-disconnect">Disconnect</button>` : ""}
+      ${fileSync.handle ? `<button class="btn quiet" data-act="file-disconnect">Disconnect</button>` : ""}
     </div>
-    <p class="small muted">Put the file in your repo and commit it. Connecting merges the file with this browser's history, so nothing is lost either way.</p>`;
+    <p class="small muted">Connecting merges the file with this browser's history, so nothing is lost either way.</p>`;
 }
 
 // Tiny IndexedDB key-value store: file handles can't go in localStorage.
@@ -869,7 +994,7 @@ async function writeFile() {
     await w.write(fileText());
     await w.close();
     fileSync.lastWrite = Date.now();
-    if (activeTab === "summary") render();
+    if (activeTab === "settings") $("#file-card").innerHTML = fileCard();
   } catch (e) {
     console.error(e);
     fileSync.status = "needs-permission";
